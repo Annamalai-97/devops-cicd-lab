@@ -1,1 +1,12 @@
-dist
+node_modules/
+dist/
+coverage/
+.git/
+.github/
+tests/
+.env
+.env.*
+*.log
+eslint.config.mjs
+jest.config.cjs
+README.mddist
