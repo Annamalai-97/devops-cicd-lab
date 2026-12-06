@@ -1,11 +1,14 @@
+
 name: Continuous Integration
 
 on:
   push:
     branches: [main]
+  pull_request:
+    branches: [main]
   workflow_dispatch:
 
-permission:
+permissions:
   contents: read
 
 concurrency:
@@ -16,6 +19,7 @@ jobs:
   quality:
     name: Code Quality and Testing
     runs-on: ubuntu-latest
+    timeout-minutes: 10
 
     steps:
       - name: Checkout source code
@@ -45,4 +49,4 @@ jobs:
         with:
           name: coverage-report
           path: coverage/
-          retention-days: 7    timeout-minutes: 10
+          retention-days: 7
