@@ -86,14 +86,24 @@ jobs:
             -p 127.0.0.1:3000:3000 \
             devops-cicd-lab:${{ github.sha }}
 
+      # - name: Smoke test
+      #   run: |
+      #     curl --fail --silent --show-error \
+      #       --retry 10 \
+      #       --retry-connrefused \
+      #       --retry-delay 2 \
+      #       --max-time 5 \
+      #       http://127.0.0.1:3000/health
       - name: Smoke test
         run: |
           curl --fail --silent --show-error \
             --retry 10 \
-            --retry-connrefused \
+            --retry-all-errors \
             --retry-delay 2 \
+            --retry-max-time 30 \
             --max-time 5 \
-            http://127.0.0.1:3000/health
+            http://127.0.0.1:3000/health \
+            | jq -e '.status == "healthy"'
 
       - name: Scan container image
         uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25
