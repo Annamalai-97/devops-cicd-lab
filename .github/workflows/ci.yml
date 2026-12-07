@@ -34,6 +34,20 @@ jobs:
       - name: Install dependencies
         run: npm ci
 
+      - name: Audit application dependencies
+        run: npm audit --audit-level=high
+
+      - name: Generate application SBOM
+        run: npm sbom --sbom-format=cyclonedx > application-sbom.json
+
+      - name: Upload application SBOM
+        uses: actions/upload-artifact@v6
+        with:
+          name: application-sbom
+          path: application-sbom.json
+          retention-days: 30
+          if-no-files-found: error
+
       - name: Lint
         run: npm run lint
 
@@ -115,6 +129,21 @@ jobs:
           vuln-type: 'os,library'
           severity: 'HIGH,CRITICAL'
           scanners: 'vuln,secret'
+      - name: Generate container SBOM
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25
+        with:
+          image-ref: devops-cicd-lab:${{ github.sha }}
+          format: cyclonedx
+          output: container-sbom.json
+          exit-code: '0'
+
+      - name: Upload container SBOM
+        uses: actions/upload-artifact@v6
+        with:
+          name: container-sbom
+          path: container-sbom.json
+          retention-days: 30
+          if-no-files-found: error
 
       - name: Container logs
         if: always()
