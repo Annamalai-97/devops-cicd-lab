@@ -20,5 +20,5 @@ export default [
         languageOptions: {
             globals: globals.jest
         }
-    }
+    } 
 ];
