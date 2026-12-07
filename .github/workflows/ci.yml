@@ -189,6 +189,8 @@ jobs:
     permissions:
       contents: read
       packages: write
+      id-token: write
+      attestations: write
 
     steps:
       - name: Download validated production image
@@ -218,13 +220,25 @@ jobs:
           docker push "${IMAGE}:${GITHUB_SHA}"
 
       - name: Record published image digest
+        id: image
         run: |
           IMAGE="ghcr.io/${GITHUB_REPOSITORY,,}"
 
-          docker image inspect \
+          DIGEST=$(docker buildx imagetools inspect \
             "${IMAGE}:${GITHUB_SHA}" \
-            --format '{{json .RepoDigests}}'
+            --format '{{json .Manifest}}' | jq -er '.digest')
 
+          echo "name=$IMAGE" >> "$GITHUB_OUTPUT"
+          echo "digest=$DIGEST" >> "$GITHUB_OUTPUT"
+
+          echo "Published image: ${IMAGE}@${DIGEST}"
+          
+      - name: Generate build provenance attestation
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-name: ${{ steps.image.outputs.name }}
+          subject-digest: ${{ steps.image.outputs.digest }}
+          push-to-registry: true
       - name: Logout from GHCR
         if: always()
         run: docker logout ghcr.io
