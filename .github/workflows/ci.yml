@@ -144,7 +144,22 @@ jobs:
           path: container-sbom.json
           retention-days: 30
           if-no-files-found: error
-
+      - name: Export validated production image
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        run: |
+          docker save \
+          --output production-image.tar \
+          devops-cicd-lab:${( github.sha )}
+      - name: Upload Validated production image
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        uses:  actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with: 
+          name: production-image
+          path: production-image.tar
+          retention-days: 1
+          compression-level: 0
+          if-no-files-found: error
+        
       - name: Container logs
         if: always()
         run: docker logs devops-lab || true
@@ -152,4 +167,53 @@ jobs:
       - name: Cleanup
         if: always()
         run: docker rm -f devops-lab || true
+        
+  publish:
+    name: Publish Production Image
+    needs: container
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
 
+    permissions:
+      contents: read
+      packages: write
+
+    steps:
+      - name: Download validated production image
+        uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7
+        with:
+          name: production-image
+
+      - name: Load validated production image
+        run: docker load --input production-image.tar
+
+      - name: Authenticate with GHCR
+        env:
+          GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          echo "$GHCR_TOKEN" | docker login ghcr.io \
+            --username "${{ github.actor }}" \
+            --password-stdin
+
+      - name: Tag and publish production image
+        run: |
+          IMAGE="ghcr.io/${GITHUB_REPOSITORY,,}"
+
+          docker tag \
+            devops-cicd-lab:${GITHUB_SHA} \
+            "${IMAGE}:${GITHUB_SHA}"
+
+          docker push "${IMAGE}:${GITHUB_SHA}"
+
+      - name: Record published image digest
+        run: |
+          IMAGE="ghcr.io/${GITHUB_REPOSITORY,,}"
+
+          docker image inspect \
+            "${IMAGE}:${GITHUB_SHA}" \
+            --format '{{json .RepoDigests}}'
+
+      - name: Logout from GHCR
+        if: always()
+        run: docker logout ghcr.io
