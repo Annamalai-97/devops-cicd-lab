@@ -64,7 +64,7 @@ jobs:
           name: coverage-report
           path: coverage/
           retention-days: 7
-  
+
   container:
     name: Container Build and Test
     needs: quality
@@ -100,14 +100,6 @@ jobs:
             -p 127.0.0.1:3000:3000 \
             devops-cicd-lab:${{ github.sha }}
 
-      # - name: Smoke test
-      #   run: |
-      #     curl --fail --silent --show-error \
-      #       --retry 10 \
-      #       --retry-connrefused \
-      #       --retry-delay 2 \
-      #       --max-time 5 \
-      #       http://127.0.0.1:3000/health
       - name: Smoke test
         run: |
           curl --fail --silent --show-error \
@@ -144,25 +136,44 @@ jobs:
           path: container-sbom.json
           retention-days: 30
           if-no-files-found: error
+      - name: Container logs
+        if: always()
+        run: docker logs devops-lab || true
+
+      - name: Remove smoke test container
+        run: docker rm -f devops-lab
+      - name: Remove smoke test container
+        run: docker rm -f devops-lab
       - name: Export validated production image
-        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
         run: |
           docker save \
-          --output production-image.tar \
-          devops-cicd-lab:${{ github.sha }}
+            --output production-image.tar \
+            "devops-cicd-lab:${GITHUB_SHA}"
+
+      - name: Verify exported production image
+        run: |
+          IMAGE="devops-cicd-lab:${GITHUB_SHA}"
+
+          ORIGINAL_ID=$(docker image inspect "$IMAGE" --format '{{.Id}}')
+
+          docker image rm "$IMAGE"
+          docker load --input production-image.tar
+
+          RESTORED_ID=$(docker image inspect "$IMAGE" --format '{{.Id}}')
+
+          test "$ORIGINAL_ID" = "$RESTORED_ID"
+
+          echo "Image integrity verified: $RESTORED_ID"
+
       - name: Upload Validated production image
         if: github.event_name == 'push' && github.ref == 'refs/heads/main'
         uses:  actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
-        with: 
+        with:
           name: production-image
           path: production-image.tar
           retention-days: 1
           compression-level: 0
           if-no-files-found: error
-        
-      - name: Container logs
-        if: always()
-        run: docker logs devops-lab || true
 
       - name: Cleanup
         if: always()
