@@ -23,16 +23,30 @@ jobs:
 
     steps:
       - name: Checkout source code
-        uses: actions/checkout@v6
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
 
       - name: Setup Node.js
-        uses: actions/setup-node@v6
+        uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
         with:
           node-version: '22'
           cache: 'npm'
 
       - name: Install dependencies
         run: npm ci
+
+      - name: Audit application dependencies
+        run: npm audit --audit-level=high
+
+      - name: Generate application SBOM
+        run: npm sbom --sbom-format=cyclonedx > application-sbom.json
+
+      - name: Upload application SBOM
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: application-sbom
+          path: application-sbom.json
+          retention-days: 30
+          if-no-files-found: error
 
       - name: Lint
         run: npm run lint
@@ -45,8 +59,97 @@ jobs:
 
       - name: Upload coverage report
         if: always()
-        uses: actions/upload-artifact@v6
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
         with:
           name: coverage-report
           path: coverage/
           retention-days: 7
+  
+  container:
+    name: Container Build and Test
+    needs: quality
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+
+    steps:
+      - name: Checkout source code
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+
+      - name: Setup Docker Buildx
+        uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f # v3
+
+      - name: Build production image
+        uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8 # v6
+        with:
+          context: .
+          load: true
+          push: false
+          tags: devops-cicd-lab:${{ github.sha }}
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
+      - name: Start container
+        run: |
+          docker run -d \
+            --name devops-lab \
+            --read-only \
+            --cap-drop=ALL \
+            --security-opt=no-new-privileges:true \
+            --memory=256m \
+            --cpus=0.5 \
+            -p 127.0.0.1:3000:3000 \
+            devops-cicd-lab:${{ github.sha }}
+
+      # - name: Smoke test
+      #   run: |
+      #     curl --fail --silent --show-error \
+      #       --retry 10 \
+      #       --retry-connrefused \
+      #       --retry-delay 2 \
+      #       --max-time 5 \
+      #       http://127.0.0.1:3000/health
+      - name: Smoke test
+        run: |
+          curl --fail --silent --show-error \
+            --retry 10 \
+            --retry-all-errors \
+            --retry-delay 2 \
+            --retry-max-time 30 \
+            --max-time 5 \
+            http://127.0.0.1:3000/health \
+            | jq -e '.status == "healthy"'
+
+      - name: Scan container image
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25
+        with:
+          image-ref: devops-cicd-lab:${{ github.sha }}
+          format: table
+          exit-code: '1'
+          ignore-unfixed: true
+          vuln-type: 'os,library'
+          severity: 'HIGH,CRITICAL'
+          scanners: 'vuln,secret'
+      - name: Generate container SBOM
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25
+        with:
+          image-ref: devops-cicd-lab:${{ github.sha }}
+          format: cyclonedx
+          output: container-sbom.json
+          exit-code: '0'
+
+      - name: Upload container SBOM
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: container-sbom
+          path: container-sbom.json
+          retention-days: 30
+          if-no-files-found: error
+
+      - name: Container logs
+        if: always()
+        run: docker logs devops-lab || true
+
+      - name: Cleanup
+        if: always()
+        run: docker rm -f devops-lab || true
+
